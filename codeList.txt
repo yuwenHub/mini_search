@@ -1,0 +1,318 @@
+迷你搜索引擎代码列表与模块说明
+日期：2026-04-27
+
+一、说明范围
+
+- 本清单按“项目模块”整理当前仓库中的核心代码、静态页面、模型文件和说明文档。
+- 不展开 `.venv` 中的第三方依赖文件，因为这些内容属于运行环境，不属于项目自有代码。
+- 当前项目包含两条主要业务链路：
+  - 普通搜索链路：Elasticsearch 粗排 + ESMM 精排
+  - RAG 推荐链路：商品检索 + 本地 Docker LLM 生成推荐文案
+
+二、模块总览
+
+1. 后端服务模块
+2. 数据生成与索引模块
+3. 前端页面模块
+4. 本地模型与 RAG 模块
+5. 依赖与运行配置模块
+6. 项目文档与调试记录模块
+
+三、后端服务模块
+
+1. `app.py`
+模块类型：后端服务入口
+
+主要职责：
+- 创建 FastAPI 应用
+- 挂载 `static` 目录
+- 提供首页路由 `/`
+- 提供搜索接口 `/api/search`
+- 提供 RAG 接口 `/api/rag/recommend`
+- 连接 Elasticsearch 索引 `mini_search_ecommerce`
+- 执行类目强优先粗排
+- 执行 ESMM 精排
+- 执行 RAG 商品检索、Prompt 构造和本地 LLM 调用
+
+核心组成：
+- `_sigmoid(x)`
+  - ESMM 打分辅助函数
+  - 当前增加了 `np.clip`，避免数值溢出
+- `_relu(x)`
+  - ESMM 打分辅助函数
+- `_expand_category_hints(query_text)`
+  - 从用户 query 中提取一级类目、二级类目、季节词、风格标签
+- `_build_recall_query(query_text)`
+  - 构造 Elasticsearch 粗排查询
+  - 当前逻辑中，类目、风格标签、季节的权重显著高于普通关键词
+- `_es_recall(query_text, size)`
+  - Elasticsearch 粗排召回
+- `_esmm_rerank(candidates)`
+  - 对召回结果进行 ESMM 精排
+- `RagRetriever`
+  - 负责 RAG 商品检索
+  - 默认优先复用搜索链路
+  - 可选支持向量检索与 BM25 混合检索
+- `_build_rag_prompt(query_text, products)`
+  - 将用户需求和 top3 商品压缩成较短的 Prompt
+- `_check_local_llm(base_url)`
+  - 调用本地 LLM 前先检查 `/v1/models`
+- `_call_local_llm(prompt)`
+  - 直接通过 HTTP 调用本地 OpenAI-compatible 接口
+  - 显式禁用代理
+  - 当前带两次重试逻辑
+- `search(q)`
+  - 普通搜索接口
+- `rag_recommend(request)`
+  - RAG 推荐接口
+
+当前普通搜索链路：
+- Elasticsearch multi_match + 类目强权重 boost
+- 召回候选后进入 ESMM 精排
+- 返回 top10 商品
+
+当前 RAG 链路：
+- 用户输入 query
+- 调用 `_es_recall` 做类目强优先检索
+- 调用 `_esmm_rerank` 做排序
+- 取 top3 商品
+- 构造 Prompt
+- 通过本地 Qwen 模型生成中文推荐文案
+- 返回：
+  - 原始 query
+  - Prompt
+  - LLM 输出
+  - 商品结果列表
+  - LLM 状态和错误信息
+
+当前 RAG 相关默认配置：
+- 本地 LLM 地址：`http://localhost:11434/v1`
+- 本地模型：`qwen2.5-0.5b-instruct-q4_k_m.gguf`
+- 默认超时：`180` 秒
+- 默认最大生成长度：`120 tokens`
+- 向量检索默认关闭
+
+四、数据生成与索引模块
+
+1. `index_data.py`
+模块类型：离线造数与索引初始化脚本
+
+主要职责：
+- 生成商品测试数据
+- 删除旧索引
+- 重新创建索引 mapping
+- 批量写入 Elasticsearch
+
+当前数据结构：
+- 总数据量：3000 条
+- 基础数据：1000 条
+- 新增服装数据：2000 条
+
+当前重点服装覆盖：
+- 春装
+- 秋装
+- 春秋装
+- 裙子
+- 裤子
+- 上衣
+
+当前新增字段：
+- `season`
+- `style_tags`
+
+主要函数：
+- `_build_title(...)`
+  - 生成服装标题
+- `_build_description(...)`
+  - 生成商品描述
+- `_make_item(...)`
+  - 生成单条商品文档
+- `generate_mock_data(base_items, extra_clothing_items)`
+  - 生成 3000 条商品测试数据
+- `setup_index()`
+  - 重建索引并批量写入数据
+
+当前一级类目覆盖：
+- 女装
+- 男装
+- 母婴
+- 玩具
+- 食品
+
+五、前端页面模块
+
+1. `static/index.html`
+模块类型：前端单页应用
+
+主要职责：
+- 提供搜索首页
+- 提供商品详情页
+- 提供购物车页
+- 提供 RAG 输入页
+- 提供 RAG 结果页
+- 提供“架构说明 Codex”相关页面
+- 通过 `fetch` 调用后端接口
+
+主要视图：
+- `search-view`
+- `detail-view`
+- `cart-view`
+- `rag-input-view`
+- `rag-result-view`
+- `arch-codex-index-view`
+- `arch-codex-system-view`
+- `arch-codex-data-view`
+- `arch-codex-algo-view`
+
+主要前端逻辑：
+- `showView(viewId)`
+  - 单页视图切换
+- 搜索提交
+  - 调用 `/api/search`
+- RAG 提交
+  - 调用 `/api/rag/recommend`
+- 结果渲染
+  - 搜索结果
+  - 商品卡片
+  - Prompt
+  - LLM 输出
+
+六、本地模型与 RAG 模块
+
+1. `models/qwen2.5-0.5b-instruct-q4_k_m.gguf`
+模块类型：本地 LLM 模型文件
+
+主要职责：
+- 当前 Docker 本地 LLM 使用的 Qwen2.5 0.5B Instruct GGUF 模型
+
+当前大小：
+- 491,400,032 bytes
+- 约 468.64 MB
+
+2. `models/stories15M-q4_0.gguf`
+模块类型：历史测试模型
+
+说明：
+- 这是早期用来验证接口链路的超小测试模型
+- 当前项目已经不再把它作为正式 RAG 模型使用
+
+3. Docker 容器 `llama-cpp-local`
+模块类型：本地模型服务容器
+
+主要职责：
+- 通过 `llama.cpp server` 暴露 OpenAI-compatible API
+
+当前接口：
+- `/v1/models`
+- `/v1/chat/completions`
+
+当前端口：
+- `localhost:11434`
+
+4. `.tmp/resume_download.py`
+模块类型：临时下载工具脚本
+
+主要职责：
+- 用于断点续传下载 Hugging Face 大模型文件
+
+七、依赖与运行配置模块
+
+1. `requirements.txt`
+模块类型：Python 依赖清单
+
+当前核心依赖：
+- `fastapi`
+- `uvicorn`
+- `elasticsearch`
+- `pydantic`
+- `numpy`
+- `sentence-transformers`
+- `faiss-cpu`
+- `rank-bm25`
+- `openai`
+
+说明：
+- 虽然当前本地 LLM HTTP 调用已经不依赖 OpenAI SDK，但项目仍保留 `openai` 依赖以兼容早期实现和相关环境配置
+
+八、文档与调试记录模块
+
+1. `README.md`
+主要职责：
+- 项目概览与快速说明
+
+2. `plan.txt`
+主要职责：
+- 早期设计计划记录
+
+3. `setup.txt`
+主要职责：
+- 基础安装说明
+
+4. `setup_detail.txt`
+主要职责：
+- 当前最完整的运行、Docker、模型、RAG 与排障说明
+
+5. `code.md`
+主要职责：
+- 开发过程日志
+
+6. `codeX_debug.txt`
+主要职责：
+- 问题排查与修复记录
+
+7. `codeList.txt`
+主要职责：
+- 当前代码清单与模块说明
+
+九、当前关键依赖关系
+
+1. 普通搜索链路
+- `static/index.html`
+  -> `/api/search`
+  -> `app.py`
+  -> Elasticsearch
+  -> ESMM 精排
+  -> 返回搜索结果
+
+2. RAG 推荐链路
+- `static/index.html`
+  -> `/api/rag/recommend`
+  -> `app.py`
+  -> 类目强优先粗排
+  -> ESMM 精排
+  -> Prompt 构造
+  -> 本地 Qwen Docker 服务
+  -> 返回 Prompt、推荐文案、商品卡片
+
+3. 数据初始化链路
+- `index_data.py`
+  -> Elasticsearch
+  -> 生成并写入 3000 条商品数据
+
+十、当前最关键的文件
+
+如果只看当前系统最核心的文件，优先关注：
+- `app.py`
+- `index_data.py`
+- `static/index.html`
+- `requirements.txt`
+- `setup_detail.txt`
+
+十一、RAG 部分最新状态总结
+
+当前 RAG 已更新到以下状态：
+
+- 已接入本地 Docker Qwen 模型
+- 已加入本地模型健康检查
+- 已加入调用重试
+- 已从 OpenAI SDK 调用改为直接 HTTP 调用本地接口
+- 已在粗排中强化类目相关权重
+- 已支持基于服装数据进行更稳定的商品推荐
+- 已完成服装数据扩充与服装类 query 联调
+
+当前建议测试 query：
+- `想买一件春秋装上衣`
+- `想买一条裙子`
+- `想买一条裤子`
+- `想买一件春装卫衣`
+- `想买一件秋装针织衫`

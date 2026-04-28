@@ -1,0 +1,260 @@
+迷你搜索引擎前端调试记录
+日期：2026-04-14
+
+1. 问题现象
+- 首页可以正常打开。
+- 但页面中的按钮、导航入口、购物车入口等交互基本无响应。
+- 这不是首页路由打不开的问题，而是前端页面本身的结构和脚本已经不一致。
+
+2. 排查后确认的根因
+- `showView()` 中引用了 `cart-view` 和 `arch-algo-view`，但原始页面里并没有这两个实际的 DOM 节点。
+- 当点击购物车入口或算法说明入口时，会触发对 `null.classList` 的访问，导致前端运行时报错，后续交互链路中断。
+- `renderCart()` 中依赖了 `cart-items-container`、`cart-empty-msg`、`cart-footer`，但这些购物车相关节点在原页面中也不存在。
+- `addToCart()` 使用了 `event.currentTarget`，但函数本身没有显式接收事件对象，这种写法依赖浏览器环境，稳定性较差。
+- 原始 `static/index.html` 存在明显乱码，说明该文件之前被错误编码保存过，或者被破坏性修改过。
+
+3. 修复思路
+- 没有继续在原始损坏页面上零散修补。
+- 直接重建了 `static/index.html`，统一页面结构、视图定义和前端脚本逻辑。
+- 保留原项目需要的主要功能：
+  - 搜索页
+  - 商品详情页
+  - 购物车页
+  - 架构导航页
+  - 系统架构说明页
+  - 数据流说明页
+  - 算法说明页
+
+4. 已完成的修复内容
+- 补齐了原来缺失的视图节点：
+  - `cart-view`
+  - `arch-index-view`
+  - `arch-system-view`
+  - `arch-data-view`
+  - `arch-algo-view`
+- 补齐了购物车功能依赖的 DOM 节点：
+  - `cart-items-container`
+  - `cart-empty-msg`
+  - `cart-footer`
+  - `cart-total-count`
+  - `cart-total-price`
+- 重写了 `showView()`，确保所有视图切换基于真实存在的节点执行。
+- 重写了搜索结果渲染逻辑和详情页渲染逻辑。
+- 重写了购物车的添加、删除、数量更新和结算逻辑。
+- 将 `addToCart()` 改为接收明确的按钮引用，不再依赖隐式 `event`。
+- 增加了 `escapeHtml()`，避免商品文本内容直接插入 HTML 时破坏页面结构。
+- 将原来损坏且乱码的页面内容替换为新的 UTF-8 正常页面结构。
+
+5. 已做的验证
+- 已确认前端脚本中引用的主要视图 `id` 现在都已经在 HTML 中存在。
+- 已确认购物车脚本依赖的 DOM 节点现在都已经补齐。
+- 已确认前端仍然通过 `/api/search?q=...` 调用后端搜索接口。
+- 已确认 `app.py` 可以通过 Python 编译检查，说明后端文件当前仍可运行。
+
+6. 本次修改涉及的文件
+- `static/index.html`
+- `app.py`
+- `code.md`
+- `codeX_debug.txt`
+
+7. 当前遗留说明
+- 之后继续清理了 `app.py` 中的乱码注释和提示文本。
+- 为避免不同终端编码下再次出现乱码，后端注释和接口提示文本已统一整理为 ASCII 安全内容。
+- 后端搜索逻辑本身没有被改成其他方案，只是整理了受乱码影响的代码排版和说明文本。
+
+8. 新增的前端结构调整
+- 已将页面顶部的“架构说明”入口移动到左上角。
+- 已在“架构说明”下方新增“架构说明 Codex”入口。
+- “架构说明 Codex” 现在包含 3 个独立页面入口：
+  - 系统架构
+  - 数据流
+  - 算法列表
+
+9. 新增的 Codex 文档页内容
+- 系统架构页：
+  - 列出当前系统的主要代码文件
+  - 说明各模块职责
+  - 说明模块之间的依赖关系
+  - 提供系统架构图
+- 数据流页：
+  - 说明离线造数
+  - 说明索引写入
+  - 说明前端请求到后端接口
+  - 说明 Elasticsearch 召回
+  - 说明 ESMM 精排
+  - 说明结果返回和前端渲染
+- 算法列表页：
+  - 说明粗排使用的 Elasticsearch `multi_match`
+  - 说明精排使用的 ESMM
+  - 说明使用的特征
+  - 说明数据预处理方式
+  - 说明当前融合公式和参数
+
+10. 新增的 RAG 推荐能力
+- 新增左下角 `RAG` 入口。
+- 新增 RAG 输入页，包含：
+  - 标题 `RAG 商品推荐`
+  - 输入框
+  - 确认按钮
+- 新增 RAG 结果页，展示：
+  - 输入给 LLM 的 Prompt
+  - LLM 输出
+  - 3 个最相关商品卡片
+- 后端新增 `/api/rag/recommend` 接口。
+- RAG 检索逻辑使用：
+  - `sentence-transformers`
+  - `faiss-cpu`
+  - `rank-bm25`
+- LLM 调用逻辑使用：
+  - `openai` 客户端
+  - 面向本地 OpenAI 兼容模型服务
+
+11. 当前 RAG 相关注意事项
+- 已把所需依赖补充到 `requirements.txt`。
+- 依赖安装命令在当前工具会话中没有成功完成，需要在你的本地环境中确认安装结果。
+- 如果依赖缺失，或本地模型服务不可用，后端会在接口返回里给出明确错误信息，而不是静默失败。
+## 2026-04-23 RAG 检索 400 错误
+
+问题现象：
+RAG 页面返回 `RAG retrieval failed: BadRequestError(400, 'media_type_header_exception', 'Invalid media-type value on headers [Accept, Content-Type]', Accept version must be either version 8 or 7, but found 9...)`。
+
+根因：
+虚拟环境中安装的是 `elasticsearch 9.3.0` Python 客户端，但本机 Elasticsearch 服务端版本是 `8.10.1`。客户端 9.x 自动发送 `compatible-with=9` 请求头，ES 8 服务端不接受该兼容版本，因此直接返回 400。
+
+修复：
+1. 将 `requirements.txt` 修改为 `elasticsearch>=8.0.0,<9.0.0`。
+2. 安装 `elasticsearch 8.19.3` 和 `elastic-transport 8.17.1`。
+3. 重写 `app.py` 中 RAG 相关逻辑，清理后端乱码文本。
+4. 为本地 LLM 调用增加默认 10 秒超时。
+5. LLM 调用失败时仍返回 prompt、商品结果和错误详情，避免前端一直停留在加载状态。
+
+验证：
+1. `elasticsearch.__version__` 输出 `(8, 19, 3)`。
+2. `es.info()` 返回服务端版本 `8.10.1`。
+3. `mini_search_ecommerce` 索引总数为 1000。
+4. `app.py` 可导入，`HAS_RAG_DEPS=True`。
+5. `_es_recall("手机", size=3)` 可返回 3 条结果。
+
+后续操作：
+需要停止当前旧服务进程，然后重新执行：
+`.\.venv\Scripts\Activate.ps1`
+`python app.py`
+
+## 2026-04-23 本地 LLM 无响应结论
+
+现象：
+RAG 检索通过后，本地 LLM 阶段没有响应。
+
+实际排查结果：
+1. `localhost:11434` 没有监听。
+2. 当前没有 `ollama` 命令。
+3. Docker 里只有 `es-local`，没有任何 LLM 容器。
+4. `RAG_LLM_BASE_URL` 和 `RAG_LLM_MODEL` 环境变量都没有设置，因此后端只能使用默认值：
+   - `http://localhost:11434/v1`
+   - `qwen2.5:7b-instruct`
+
+根因：
+本地并没有启动任何与 OpenAI API 兼容的模型服务，所以 RAG 后端请求不到 LLM。
+
+建议方案：
+1. 安装并启动 Ollama，再拉起一个支持中文的指令模型。
+2. 或者启动你自己的 Docker 模型服务，并把 `RAG_LLM_BASE_URL` 和 `RAG_LLM_MODEL` 改成真实值。
+## 2026-04-23 Docker LLM 方案执行记录
+
+用户选择：
+停止 Ollama 安装，改用方案 2，即 Docker 本地模型服务。
+
+已完成：
+1. 确认没有 Ollama 残留进程。
+2. 拉取 `ghcr.io/ggml-org/llama.cpp:server`。
+3. 下载小型 GGUF 测试模型 `stories15M-q4_0.gguf`。
+4. 启动容器 `llama-cpp-local`。
+5. 暴露接口 `http://localhost:11434/v1`。
+6. 验证 `/v1/models` 和 `/v1/chat/completions` 可用。
+7. 修改 `app.py`，默认模型名改为 `stories15M-q4_0.gguf`。
+
+当前状态：
+Docker 容器 `llama-cpp-local` 正常运行，端口 `11434` 已映射到模型服务。
+
+注意：
+`stories15M-q4_0.gguf` 是微型测试模型，只能证明接口链路可用，不能保证中文推荐质量。正式演示建议替换成 Qwen、DeepSeek、Yi 等中文能力更好的 GGUF 模型。
+## 2026-04-23 RAG 降级与测试模型限制
+
+问题：
+RAG 直接调用时，sentence-transformers 默认 embedding 模型需要访问 Hugging Face。当前网络连接不稳定，模型下载请求被远端关闭。
+
+修复：
+已在 `app.py` 中增加 BM25-only 降级逻辑。向量模型不可用时，RAG 仍然可以使用 BM25 从 ES 商品数据中召回 top3 商品。
+
+当前 LLM 限制：
+Docker 模型服务加载的是 `stories15M-q4_0.gguf`，该模型上下文只有 128 tokens。RAG prompt 约 455 tokens，会触发 llama.cpp 的 `exceed_context_size_error`。
+
+结论：
+Docker LLM 接口已经打通，但当前测试模型太小，不能作为正式 RAG 推荐模型。需要换成 Qwen、DeepSeek、Yi 等上下文更大的 GGUF 模型。
+## 2026-04-23 Qwen 模型下载与最终联调
+
+已完成：
+1. 新增断点续传脚本 `.tmp/resume_download.py`。
+2. 成功下载 `models/qwen2.5-0.5b-instruct-q4_k_m.gguf`。
+3. 模型大小为 491,400,032 bytes，约 468.64 MB。
+4. 重建 Docker 容器 `llama-cpp-local`，加载 Qwen 模型。
+5. `http://localhost:11434/v1/models` 可看到模型 `qwen2.5-0.5b-instruct-q4_k_m.gguf`。
+6. 后端默认模型名已改为 `qwen2.5-0.5b-instruct-q4_k_m.gguf`。
+7. 后端 LLM 默认超时已改为 120 秒。
+8. 搜索召回加入类目 boost，改善已有测试数据上的商品相关性。
+9. 使用 FastAPI `TestClient` 验证 RAG 接口返回 200，且 `llm_status=ok`。
+
+当前限制：
+1. 电子产品类商品不存在于当前 1000 条测试数据中，所以“轻薄笔记本电脑”无法召回真正的电脑商品。
+2. 向量检索默认关闭，避免 Hugging Face embedding 模型下载失败导致演示卡住。
+3. 如需启用向量检索，需要先本地缓存 embedding 模型，再设置 `RAG_ENABLE_VECTOR=1`。
+## 2026-04-24 后端修复记录
+
+本次目标：
+1. 注入 2000 条服装相关数据。
+2. 让粗排中的类目权重大幅高于普通关键词。
+3. 修复 RAG 阶段本地 LLM 报错“服务不可用或超时”。
+
+### 数据层修改
+
+当前数据规模：
+- 总计 3000 条
+- 基础数据 1000 条
+- 新增服装数据 2000 条
+
+新增服装重点覆盖：
+- 春装
+- 秋装
+- 春秋装
+- 裙子
+- 裤子
+- 上衣
+
+### 粗排算法修改
+
+当前粗排已改为类目强优先：
+- `category_lvl2` 权重最高
+- `style_tags` 权重很高
+- `season` 权重较高
+- `category_lvl1` 权重较高
+- 普通关键词权重较低
+
+实际验证：
+- `春秋装` 返回春秋装服饰
+- `裙子` 返回半身裙
+- `裤子` 返回阔腿裤
+- `上衣` 返回针织衫
+
+### 本地 LLM 修复
+
+已完成：
+1. 清理 `app.py` 中乱码 prompt 和文本。
+2. 缩短 RAG prompt。
+3. 调用模型前增加 `/v1/models` 健康检查。
+4. 增加两次重试。
+5. 默认超时改为 180 秒。
+6. 默认生成长度改为 120 tokens。
+
+验证结果：
+- `app.rag_recommend(...)` 返回 `llm_status=ok`
+- FastAPI `TestClient` 调用 `POST /api/rag/recommend` 返回 200 且 `llm_status=ok`

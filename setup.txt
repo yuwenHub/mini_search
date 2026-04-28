@@ -1,0 +1,127 @@
+=========================================
+项目环境配置与安装日志
+时间：2026-04-08
+=========================================
+
+[当前状态]
+检测到当前终端缺少 Docker 和 Python 全局命令，且由于 Windows 权限（UAC限制/日志写入权限）的限制，无法通过自动化脚本静默安装。
+
+为了确保安全和正确的环境配置，请您**手动打开一个以管理员身份运行的 PowerShell 窗口**，并按顺序执行以下命令来安装缺失的软件。
+
+=========================================
+步骤 1: 安装 Python 3
+=========================================
+请在管理员 PowerShell 中执行以下命令（通过 winget 包管理器安装 Python 3.11）：
+> winget install -e --id Python.Python.3.11 --source winget
+
+预期输出：
+提示正在下载和安装 Python，最后显示 "已成功安装"。
+
+*注意：安装完成后，可能需要关闭当前的终端窗口并重新打开一个新的终端，以使环境变量生效。*
+
+=========================================
+步骤 2: 安装 Docker Desktop
+=========================================
+Docker 用于本地启动 Elasticsearch 容器。
+请在管理员 PowerShell 中执行以下命令：
+> winget install -e --id Docker.DockerDesktop
+
+预期输出：
+提示正在下载和安装 Docker Desktop，最后显示 "已成功安装"。
+
+*注意：安装 Docker Desktop 后，通常需要重启计算机。重启后，请打开 Docker Desktop 应用程序并接受相关条款，确保 Docker 引擎在后台运行。*
+
+=========================================
+请您完成以上安装并确保 `python --version` 和 `docker --version` 能够在您的终端中正常输出版本号后，告诉我，我将继续帮您配置虚拟环境和启动服务。
+
+=========================================
+步骤 3: 创建 Python 虚拟环境 (venv)
+=========================================
+在项目根目录执行：
+> cd D:\chenyuwen\myTrae\mini_search
+> python -c "import sys; print(sys.version)"
+
+示例输出：
+3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]
+
+创建虚拟环境：
+> python -m venv .venv
+
+升级 pip（可选，但建议）：
+> .\.venv\Scripts\python -m pip install --upgrade pip --progress-bar off
+
+示例输出：
+Requirement already satisfied: pip in D:\chenyuwen\myTrae\mini_search\.venv\Lib\site-packages (24.0)
+
+=========================================
+步骤 4: 安装 Python 依赖
+=========================================
+在项目根目录执行：
+> .\.venv\Scripts\python -m pip install -r requirements.txt --progress-bar off
+
+示例输出（截断）：
+Requirement already satisfied: fastapi==0.104.1 ...
+Requirement already satisfied: uvicorn==0.24.0 ...
+Requirement already satisfied: elasticsearch==8.10.1 ...
+Requirement already satisfied: pydantic==2.4.2 ...
+Requirement already satisfied: numpy==1.26.1 ...
+
+说明：
+- 如果看到 WARNING: Ignoring invalid distribution ~ip ... 但最后显示 No broken requirements found / 或者依赖已满足，一般不影响运行。
+
+验证依赖是否可用：
+> .\.venv\Scripts\python -c "import uvicorn, fastapi, elasticsearch, pydantic; import numpy as np; print('ok', uvicorn.__version__, fastapi.__version__, elasticsearch.__version__, pydantic.__version__, np.__version__)"
+
+示例输出：
+ok 0.24.0 0.104.1 (8, 10, 1) 2.4.2 1.26.1
+
+=========================================
+步骤 5: 启动 Docker Desktop 及 Elasticsearch
+=========================================
+先确认 Docker Engine 正常工作：
+> docker version
+
+如果在此处遇到如下错误：
+`failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running...`
+
+说明您的 **Docker 引擎后台服务尚未启动**。
+【解决办法】：
+1) 请点击 Windows 开始菜单，搜索并点击打开 **"Docker Desktop"** 应用程序。
+2) 如果是首次打开，可能需要接受用户协议，并等待其界面左下角的图标从黄色/红色变为**绿色的 "Engine running"**。
+3) 如果一直在启动中或报错，请检查是否在 BIOS 中开启了虚拟化（Virtualization），或是否安装了 WSL2。
+4) 当 Docker Desktop 界面显示正常运行后，再回到终端执行 `docker version` 确认无误。
+
+确认引擎运行后，拉取 Elasticsearch 镜像：
+> docker pull docker.elastic.co/elasticsearch/elasticsearch:8.10.1
+
+如果拉取失败，建议先执行诊断命令：
+> docker manifest inspect elasticsearch:8.10.1
+
+如出现类似错误（示例）：
+failed to configure transport: error pinging v2 registry: Get "https://registry-1.docker.io/v2/": wsarecv: An existing connection was forcibly closed by the remote host.
+
+通常表示 Docker 访问镜像仓库被网络/代理/防火墙中断。处理建议：
+1) 在 Docker Desktop -> Settings -> Proxies 中检查代理设置是否正确（必要时先关闭再试）
+2) 在 Docker Desktop -> Settings -> Docker Engine 中配置 registry-mirrors（使用可用的镜像加速源），保存并重启 Docker Desktop
+
+镜像拉取成功后启动 ES 容器：
+> docker rm -f es-local
+> docker run -d --name es-local -p 9200:9200 -e "discovery.type=single-node" -e "xpack.security.enabled=false" -e "ES_JAVA_OPTS=-Xms512m -Xmx512m" docker.elastic.co/elasticsearch/elasticsearch:8.10.1
+
+等待 ES 启动（需要几十秒），验证：
+> curl http://localhost:9200
+
+=========================================
+步骤 6: 建库灌数并启动后端
+=========================================
+创建索引并灌入 1000 条模拟商品数据：
+> .\.venv\Scripts\python index_data.py
+
+启动后端服务：
+> .\.venv\Scripts\python app.py
+
+预期输出：
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+
+浏览器访问：
+http://localhost:8000

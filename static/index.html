@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MiniMall Search</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background:
+                radial-gradient(circle at top left, rgba(254, 226, 226, 0.9), transparent 28%),
+                linear-gradient(180deg, #fffaf9 0%, #f9fafb 52%, #f3f4f6 100%);
+        }
+
+        .view-hidden { display: none !important; }
+        .highlight { color: #dc2626; font-weight: 700; }
+
+        .product-card {
+            transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+        }
+
+        .product-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 16px 36px rgba(17, 24, 39, 0.08);
+            border-color: #fca5a5;
+        }
+
+        .metric-chip {
+            border: 1px solid #e5e7eb;
+            background: white;
+            border-radius: 999px;
+            padding: 0.35rem 0.75rem;
+            font-size: 0.75rem;
+            color: #4b5563;
+        }
+    </style>
+</head>
+<body class="min-h-screen text-gray-900">
+    <header class="sticky top-0 z-20 border-b border-gray-200 bg-white/90 backdrop-blur">
+        <div class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4">
+            <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <button type="button" class="flex items-center gap-3 text-left" onclick="showView('search-view')">
+                    <div class="flex h-10 w-10 items-center justify-center rounded-2xl bg-red-50 text-red-600">
+                        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="text-lg font-bold">MiniMall Search</div>
+                        <div class="text-xs text-gray-500">Elasticsearch + ESMM + RAG recommendation demo</div>
+                    </div>
+                </button>
+
+                <button type="button" class="flex items-center gap-2 self-start text-sm font-medium text-gray-700 transition hover:text-red-600" onclick="showView('cart-view')">
+                    <div class="relative">
+                        <svg class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+                        </svg>
+                        <span id="cart-badge" class="absolute -right-2 -top-1 hidden rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">0</span>
+                    </div>
+                    购物车
+                </button>
+            </div>
+
+            <form id="search-form" class="flex w-full items-center">
+                <input id="search-input" type="text" required placeholder="搜索手机、电脑、家电等商品" class="w-full rounded-l-full border-2 border-gray-200 bg-white px-5 py-3 text-sm outline-none transition focus:border-red-400">
+                <button type="submit" class="rounded-r-full bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700">
+                    搜索
+                </button>
+            </form>
+        </div>
+    </header>
+
+    <main class="mx-auto max-w-6xl px-4 py-6">
+        <section id="search-view">
+            <div id="status-bar" class="mb-6 hidden rounded-2xl border border-red-100 bg-white px-5 py-4 text-sm text-gray-600 shadow-sm"></div>
+            <div id="results-container" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div id="welcome-message" class="col-span-full rounded-[2rem] border border-dashed border-gray-300 bg-white/70 px-8 py-20 text-center">
+                    <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-red-50 text-red-500">
+                        <svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                    </div>
+                    <h1 class="mt-5 text-2xl font-bold">输入关键词开始搜索</h1>
+                    <p class="mt-3 text-sm leading-7 text-gray-500">召回层使用 Elasticsearch，精排层使用 ESMM，左下角还提供独立的 RAG 商品推荐入口。</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="detail-view" class="view-hidden">
+            <button type="button" class="mb-4 text-sm font-medium text-gray-500 transition hover:text-red-600" onclick="showView('search-view')">返回搜索结果</button>
+            <div class="overflow-hidden rounded-[2rem] border border-gray-200 bg-white shadow-sm">
+                <div class="grid grid-cols-1 md:grid-cols-2">
+                    <div class="flex min-h-[320px] items-center justify-center bg-gradient-to-br from-red-50 via-white to-orange-50 p-10">
+                        <div class="flex h-44 w-44 items-center justify-center rounded-[2rem] border border-white bg-white shadow-lg">
+                            <svg class="h-20 w-20 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                            </svg>
+                        </div>
+                    </div>
+                    <div class="flex flex-col p-8">
+                        <div id="detail-category" class="mb-3 flex items-center gap-2 text-sm text-gray-400"></div>
+                        <h2 id="detail-title" class="mb-4 text-3xl font-bold leading-tight"></h2>
+                        <p id="detail-desc" class="mb-6 text-sm leading-7 text-gray-600"></p>
+                        <div class="mb-6 rounded-2xl bg-red-50 p-5">
+                            <div class="text-sm text-gray-500">促销价</div>
+                            <div class="mt-2 text-4xl font-bold text-red-600">¥<span id="detail-price"></span></div>
+                            <div class="mt-3 text-sm text-gray-500">累计销量 <span id="detail-sales" class="font-semibold text-gray-700"></span></div>
+                        </div>
+                        <div class="mb-8 rounded-2xl border border-gray-200 bg-gray-50 p-5">
+                            <div class="mb-3 text-sm font-semibold text-gray-800">ESMM 预测指标</div>
+                            <div class="space-y-2 text-sm text-gray-600">
+                                <div class="flex justify-between"><span>历史 CTR</span><span id="detail-hist-ctr"></span></div>
+                                <div class="flex justify-between"><span>历史 CVR</span><span id="detail-hist-cvr"></span></div>
+                                <div class="my-2 border-t border-gray-200"></div>
+                                <div class="flex justify-between text-indigo-600"><span>预测 pCTR</span><span id="detail-pctr"></span></div>
+                                <div class="flex justify-between text-indigo-600"><span>预测 pCVR</span><span id="detail-pcvr"></span></div>
+                                <div class="flex justify-between font-semibold text-red-600"><span>精排分数</span><span id="detail-score"></span></div>
+                            </div>
+                        </div>
+                        <div class="mt-auto flex flex-col gap-3 sm:flex-row">
+                            <button id="add-to-cart-btn" type="button" class="flex-1 rounded-xl border-2 border-red-600 px-6 py-3 font-semibold text-red-600 transition hover:bg-red-50" onclick="addToCart(this)">加入购物车</button>
+                            <button type="button" class="flex-1 rounded-xl bg-red-600 px-6 py-3 font-semibold text-white transition hover:bg-red-700" onclick="buyNow()">立即购买</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="cart-view" class="view-hidden">
+            <div class="mb-6 flex items-center justify-between">
+                <div>
+                    <h2 class="text-3xl font-bold">购物车</h2>
+                    <p class="mt-2 text-sm text-gray-500">这里展示当前加入购物车的商品和结算信息。</p>
+                </div>
+                <button type="button" class="text-sm font-medium text-gray-500 transition hover:text-red-600" onclick="showView('search-view')">返回搜索</button>
+            </div>
+            <div class="overflow-hidden rounded-[2rem] border border-gray-200 bg-white shadow-sm">
+                <div id="cart-empty-msg" class="px-8 py-20 text-center text-gray-500">购物车还是空的，先去挑点商品。</div>
+                <div id="cart-items-container" class="divide-y divide-gray-100"></div>
+                <div id="cart-footer" class="view-hidden flex flex-col gap-4 border-t border-gray-200 bg-gray-50 px-6 py-5 md:flex-row md:items-center md:justify-between">
+                    <div class="text-sm text-gray-600">
+                        共 <span id="cart-total-count" class="font-semibold text-gray-900">0</span> 件商品，合计
+                        <span class="font-semibold text-red-600">¥<span id="cart-total-price">0.00</span></span>
+                    </div>
+                    <button type="button" class="rounded-xl bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700" onclick="checkout()">立即结算</button>
+                </div>
+            </div>
+        </section>
+
+        <section id="rag-input-view" class="view-hidden">
+            <div class="mx-auto max-w-3xl rounded-[2rem] border border-gray-200 bg-white px-8 py-10 shadow-sm">
+                <h2 class="text-center text-3xl font-bold">RAG 商品推荐</h2>
+                <div class="mt-8">
+                    <input id="rag-input" type="text" placeholder="输入你的需求，例如：想买一台适合学生的轻薄笔记本电脑" class="w-full rounded-2xl border-2 border-gray-200 px-5 py-4 text-sm outline-none transition focus:border-red-400">
+                </div>
+                <div class="mt-6 text-center">
+                    <button id="rag-submit-btn" type="button" class="rounded-full bg-red-600 px-8 py-3 text-sm font-semibold text-white transition hover:bg-red-700" onclick="submitRagRequest()">
+                        确认
+                    </button>
+                </div>
+                <div id="rag-status" class="mt-6 hidden rounded-2xl border border-red-100 bg-red-50 px-5 py-4 text-sm text-gray-700"></div>
+            </div>
+        </section>
+
+        <section id="rag-result-view" class="view-hidden">
+            <button type="button" class="mb-4 text-sm font-medium text-gray-500 transition hover:text-red-600" onclick="showView('rag-input-view')">返回 RAG 输入页</button>
+            <div class="space-y-6">
+                <div class="rounded-[2rem] border border-gray-200 bg-white p-6 shadow-sm">
+                    <div class="text-sm font-semibold text-gray-900">输入给 LLM 的 Prompt</div>
+                    <pre id="rag-prompt" class="mt-3 whitespace-pre-wrap break-words rounded-2xl bg-gray-50 p-4 text-sm text-gray-700"></pre>
+                </div>
+                <div class="rounded-[2rem] border border-gray-200 bg-white p-6 shadow-sm">
+                    <div class="text-sm font-semibold text-gray-900">LLM 输出</div>
+                    <div id="rag-output" class="mt-3 rounded-2xl bg-red-50 p-4 text-sm leading-7 text-gray-700"></div>
+                </div>
+                <div class="rounded-[2rem] border border-gray-200 bg-white p-6 shadow-sm">
+                    <div class="mb-4 text-sm font-semibold text-gray-900">最相关的 3 个商品</div>
+                    <div id="rag-results-container" class="grid grid-cols-1 gap-4 md:grid-cols-3"></div>
+                </div>
+            </div>
+        </section>
+
+        <section id="arch-codex-index-view" class="view-hidden">
+            <button type="button" class="mb-5 text-sm font-medium text-gray-500 transition hover:text-red-600" onclick="showView('search-view')">返回首页</button>
+            <div class="rounded-[2rem] border border-gray-200 bg-white p-8 shadow-sm">
+                <h2 class="text-3xl font-bold">架构说明 Codex</h2>
+                <p class="mt-3 text-sm leading-7 text-gray-600">这里提供面向代码阅读和系统排查的详细架构文档入口，覆盖搜索链路、RAG 推荐链路以及相关模块说明。</p>
+                <div class="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
+                    <button type="button" class="rounded-3xl border border-gray-200 bg-gray-50 p-6 text-left transition hover:border-red-200 hover:bg-red-50" onclick="showView('arch-codex-system-view')">
+                        <div class="text-lg font-bold text-gray-900">1. 系统架构</div>
+                        <p class="mt-2 text-sm leading-7 text-gray-600">详细阐述代码模块、文件列表、模块依赖关系和系统架构图。</p>
+                    </button>
+                    <button type="button" class="rounded-3xl border border-gray-200 bg-gray-50 p-6 text-left transition hover:border-red-200 hover:bg-red-50" onclick="showView('arch-codex-data-view')">
+                        <div class="text-lg font-bold text-gray-900">2. 数据流</div>
+                        <p class="mt-2 text-sm leading-7 text-gray-600">详细展示搜索与 RAG 推荐的完整数据流图。</p>
+                    </button>
+                    <button type="button" class="rounded-3xl border border-gray-200 bg-gray-50 p-6 text-left transition hover:border-red-200 hover:bg-red-50" onclick="showView('arch-codex-algo-view')">
+                        <div class="text-lg font-bold text-gray-900">3. 算法列表</div>
+                        <p class="mt-2 text-sm leading-7 text-gray-600">详细说明粗排、精排、RAG 检索、特征、预处理和参数。</p>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <section id="arch-codex-system-view" class="view-hidden">
+            <button type="button" class="mb-5 text-sm font-medium text-gray-500 transition hover:text-red-600" onclick="showView('arch-codex-index-view')">返回架构说明 Codex</button>
+            <div class="rounded-[2rem] border border-gray-200 bg-white p-8 shadow-sm">
+                <h2 class="text-3xl font-bold">系统架构</h2>
+                <div class="mt-6 space-y-8 text-sm leading-7 text-gray-600">
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900">代码模块列表</h3>
+                        <div class="mt-3 overflow-hidden rounded-2xl border border-gray-200">
+                            <table class="min-w-full divide-y divide-gray-200 text-left text-sm">
+                                <thead class="bg-gray-50 text-gray-700">
+                                    <tr><th class="px-4 py-3">文件</th><th class="px-4 py-3">职责</th></tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100 bg-white">
+                                    <tr><td class="px-4 py-3 font-mono">app.py</td><td class="px-4 py-3">搜索接口、RAG 推荐接口、ESMM 精排、RAG 检索器和本地 LLM 调用入口。</td></tr>
+                                    <tr><td class="px-4 py-3 font-mono">index_data.py</td><td class="px-4 py-3">测试商品数据生成与 Elasticsearch 索引灌库。</td></tr>
+                                    <tr><td class="px-4 py-3 font-mono">static/index.html</td><td class="px-4 py-3">搜索页、详情页、购物车页、RAG 输入页、RAG 结果页和 Codex 文档页。</td></tr>
+                                    <tr><td class="px-4 py-3 font-mono">requirements.txt</td><td class="px-4 py-3">后端、RAG 检索和本地 LLM 调用的依赖清单。</td></tr>
+                                    <tr><td class="px-4 py-3 font-mono">codeList.txt / code.md / codeX_debug.txt</td><td class="px-4 py-3">代码清单、工作日志和调试记录。</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900">模块依赖关系</h3>
+                        <ul class="mt-3 space-y-2">
+                            <li>前端 `static/index.html` 通过 `/api/search` 调用普通搜索，通过 `/api/rag/recommend` 调用 RAG 推荐。</li>
+                            <li>`app.py` 依赖 Elasticsearch 获取商品文档，依赖 NumPy 完成 ESMM 精排计算。</li>
+                            <li>`app.py` 的 RAG 模块依赖 sentence-transformers、FAISS 和 BM25 构建混合检索器。</li>
+                            <li>`app.py` 通过 OpenAI 兼容客户端调用本地 Docker 中运行的 LLM 服务。</li>
+                        </ul>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900">系统架构图</h3>
+                        <div class="mt-3 rounded-2xl bg-gray-900 p-5 font-mono text-xs text-green-400 sm:text-sm">
++-------------------------- Frontend ---------------------------+
+| Search / Detail / Cart / RAG Input / RAG Result / Codex     |
+|                     |                          |              |
+|                     | GET /api/search         | POST /api/rag/recommend
++---------------------|--------------------------|--------------+
+                      v                          v
++-------------------------- Backend ----------------------------+
+| app.py                                                     |
+| 1. ES recall + ESMM rerank                                |
+| 2. RAG hybrid retrieval (SentenceTransformer + FAISS + BM25) |
+| 3. Local LLM prompt assembly + generation                 |
++---------------------|--------------------------|--------------+
+                      v                          v
++------------------ Elasticsearch ------------------------------+
+| mini_search_ecommerce index                                |
++-------------------------------------------------------------+
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="arch-codex-data-view" class="view-hidden">
+            <button type="button" class="mb-5 text-sm font-medium text-gray-500 transition hover:text-red-600" onclick="showView('arch-codex-index-view')">返回架构说明 Codex</button>
+            <div class="rounded-[2rem] border border-gray-200 bg-white p-8 shadow-sm">
+                <h2 class="text-3xl font-bold">数据流</h2>
+                <div class="mt-6 space-y-8 text-sm leading-7 text-gray-600">
+                    <div class="rounded-2xl bg-gray-900 p-5 font-mono text-xs text-green-400 sm:text-sm">
+Offline generation
+    |
+    | index_data.py creates product docs
+    v
+Elasticsearch index
+    |
+    +--> Search flow
+    |      Browser query
+    |      -> /api/search
+    |      -> ES recall
+    |      -> ESMM rerank
+    |      -> Search result cards
+    |
+    +--> RAG flow
+           Browser RAG input
+           -> /api/rag/recommend
+           -> Vector retrieval + BM25 retrieval
+           -> Top 3 products
+           -> Prompt assembly
+           -> Local LLM generation
+           -> Prompt + output + product cards
+                    </div>
+                    <ul class="space-y-3">
+                        <li>离线阶段：`index_data.py` 生成商品数据并写入 ES 索引。</li>
+                        <li>普通搜索阶段：前端提交搜索词，后端从 ES 召回候选，再用 ESMM 进行精排，最后返回 Top 10。</li>
+                        <li>RAG 输入阶段：用户进入 RAG 页面，输入需求文本并点击确认。</li>
+                        <li>RAG 检索阶段：后端用 sentence-transformers 生成查询向量，用 FAISS 做向量召回，并用 BM25 进行词法补充排序。</li>
+                        <li>Prompt 阶段：后端将用户输入和 3 个最相关商品的标题、描述按顺序拼接成最终 Prompt。</li>
+                        <li>生成阶段：后端把 Prompt 发给本地 OpenAI 兼容 LLM 服务，得到推荐文本。</li>
+                        <li>展示阶段：前端结果页同时展示 Prompt、LLM 输出以及 3 个相关商品卡片。</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <section id="arch-codex-algo-view" class="view-hidden">
+            <button type="button" class="mb-5 text-sm font-medium text-gray-500 transition hover:text-red-600" onclick="showView('arch-codex-index-view')">返回架构说明 Codex</button>
+            <div class="rounded-[2rem] border border-gray-200 bg-white p-8 shadow-sm">
+                <h2 class="text-3xl font-bold">算法列表</h2>
+                <div class="mt-6 space-y-8 text-sm leading-7 text-gray-600">
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900">1. 普通搜索粗排</h3>
+                        <ul class="mt-3 space-y-2">
+                            <li>搜索引擎：Elasticsearch。</li>
+                            <li>查询方式：`multi_match`。</li>
+                            <li>字段：`title^3`、`description`、`category_lvl1`、`category_lvl2`。</li>
+                            <li>目标：优先保证文本相关性。</li>
+                        </ul>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900">2. ESMM 精排</h3>
+                        <ul class="mt-3 space-y-2">
+                            <li>输入特征：ES score、price、历史 CTR、历史 CVR、销量对数平滑值。</li>
+                            <li>共享层：线性层 + ReLU。</li>
+                            <li>双塔输出：`p_ctr`、`p_cvr`。</li>
+                            <li>联合目标：`p_ctcvr = p_ctr * p_cvr`。</li>
+                            <li>融合公式：`fine_score = 0.5 * norm_es_score + 0.5 * pCTCVR`。</li>
+                        </ul>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900">3. RAG 检索</h3>
+                        <ul class="mt-3 space-y-2">
+                            <li>向量模型：sentence-transformers 多语言文本向量模型。</li>
+                            <li>向量索引：FAISS `IndexFlatIP`，采用归一化后的向量内积检索。</li>
+                            <li>词法检索：rank-bm25 的 `BM25Okapi`。</li>
+                            <li>混合排序：`0.6 * dense_score + 0.4 * sparse_score`。</li>
+                            <li>返回条数：Top 3 商品。</li>
+                        </ul>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900">4. Prompt 与生成</h3>
+                        <ul class="mt-3 space-y-2">
+                            <li>Prompt 结构：`为X推荐 A，B，C，写一段推荐文本`。</li>
+                            <li>`A/B/C` 为商品标题和描述按相关顺序拼接后的片段。</li>
+                            <li>调用方式：OpenAI 兼容客户端调用本地 Docker 中运行的 LLM。</li>
+                            <li>推荐通过环境变量配置：`RAG_LLM_BASE_URL`、`RAG_LLM_API_KEY`、`RAG_LLM_MODEL`、`RAG_EMBEDDING_MODEL`。</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <div class="fixed bottom-4 left-4 z-30 flex flex-col gap-3">
+        <button type="button" class="rounded-full border border-red-200 bg-white px-5 py-3 text-sm font-medium text-red-600 shadow-lg transition hover:-translate-y-0.5 hover:bg-red-50" onclick="showView('rag-input-view')">
+            RAG
+        </button>
+        <button type="button" class="rounded-full border border-red-200 bg-white px-5 py-3 text-sm font-medium text-red-600 shadow-lg transition hover:-translate-y-0.5 hover:bg-red-50" onclick="showView('arch-codex-index-view')">
+            架构说明 Codex
+        </button>
+    </div>
+
+    <script>
+        let currentSearchResults = [];
+        let currentDetailItem = null;
+        let currentQuery = "";
+        let cart = [];
+
+        const views = {
+            "search-view": document.getElementById("search-view"),
+            "detail-view": document.getElementById("detail-view"),
+            "cart-view": document.getElementById("cart-view"),
+            "rag-input-view": document.getElementById("rag-input-view"),
+            "rag-result-view": document.getElementById("rag-result-view"),
+            "arch-codex-index-view": document.getElementById("arch-codex-index-view"),
+            "arch-codex-system-view": document.getElementById("arch-codex-system-view"),
+            "arch-codex-data-view": document.getElementById("arch-codex-data-view"),
+            "arch-codex-algo-view": document.getElementById("arch-codex-algo-view")
+        };
+
+        const searchForm = document.getElementById("search-form");
+        const searchInput = document.getElementById("search-input");
+        const resultsContainer = document.getElementById("results-container");
+        const statusBar = document.getElementById("status-bar");
+        const welcomeMessage = document.getElementById("welcome-message");
+        const cartBadge = document.getElementById("cart-badge");
+        const cartItemsContainer = document.getElementById("cart-items-container");
+        const cartEmptyMsg = document.getElementById("cart-empty-msg");
+        const cartFooter = document.getElementById("cart-footer");
+        const ragStatus = document.getElementById("rag-status");
+        const ragInput = document.getElementById("rag-input");
+        const ragPrompt = document.getElementById("rag-prompt");
+        const ragOutput = document.getElementById("rag-output");
+        const ragResultsContainer = document.getElementById("rag-results-container");
+
+        function showView(viewId) {
+            Object.values(views).forEach((el) => {
+                if (el) {
+                    el.classList.add("view-hidden");
+                }
+            });
+
+            const targetView = views[viewId];
+            if (!targetView) {
+                console.error("View not found:", viewId);
+                return;
+            }
+
+            targetView.classList.remove("view-hidden");
+            if (viewId === "cart-view") {
+                renderCart();
+            }
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function highlightText(text, query) {
+            const rawText = String(text ?? "");
+            if (!query) {
+                return escapeHtml(rawText);
+            }
+
+            let highlighted = escapeHtml(rawText);
+            const words = query.split(/\s+/).filter(Boolean);
+            words.forEach((word) => {
+                const escapedWord = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                const regex = new RegExp(`(${escapedWord})`, "gi");
+                highlighted = highlighted.replace(regex, '<span class="highlight">$1</span>');
+            });
+            return highlighted;
+        }
+
+        function formatPrice(value) {
+            return Number(value || 0).toFixed(2);
+        }
+
+        function formatSales(value) {
+            const sales = Number(value || 0);
+            return sales >= 10000 ? `${(sales / 10000).toFixed(1)}万` : `${sales}`;
+        }
+
+        function renderResults(items, query) {
+            resultsContainer.className = "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4";
+            resultsContainer.innerHTML = "";
+
+            items.forEach((item, index) => {
+                const card = document.createElement("button");
+                card.type = "button";
+                card.className = "product-card flex h-full flex-col rounded-[1.5rem] border border-gray-200 bg-white p-4 text-left";
+                card.onclick = () => openDetail(index);
+                card.innerHTML = renderProductCard(item, query, true);
+                resultsContainer.appendChild(card);
+            });
+        }
+
+        function renderProductCard(item, query = "", clickable = false) {
+            return `
+                <div class="${clickable ? "" : ""} flex-1">
+                    <div class="mb-3 flex flex-wrap gap-2 text-xs">
+                        <span class="metric-chip">${escapeHtml(item.category_lvl1 || "通用")}</span>
+                        <span class="metric-chip">${escapeHtml(item.category_lvl2 || "未分类")}</span>
+                    </div>
+                    <h3 class="text-sm font-semibold leading-6 text-gray-900">${highlightText(item.title || "", query)}</h3>
+                    <p class="mt-3 text-xs leading-6 text-gray-500">${highlightText(item.description || "", query)}</p>
+                </div>
+                <div class="mt-5 flex items-end justify-between">
+                    <div class="text-xl font-bold text-red-600">¥${formatPrice(item.price)}</div>
+                    <div class="text-xs text-gray-400">已售 ${formatSales(item.sales)}</div>
+                </div>
+            `;
+        }
+
+        function renderEmptyResults(query) {
+            resultsContainer.className = "grid grid-cols-1 gap-4";
+            resultsContainer.innerHTML = `
+                <div class="rounded-2xl border border-gray-200 bg-white px-8 py-16 text-center text-gray-500">
+                    没有找到和 “${escapeHtml(query)}” 相关的商品。
+                </div>
+            `;
+        }
+
+        searchForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const query = searchInput.value.trim();
+            if (!query) return;
+
+            currentQuery = query;
+            showView("search-view");
+            if (welcomeMessage) {
+                welcomeMessage.remove();
+            }
+
+            resultsContainer.className = "grid grid-cols-1 gap-4";
+            resultsContainer.innerHTML = `
+                <div class="rounded-2xl border border-gray-200 bg-white px-8 py-16 text-center text-gray-500">
+                    正在检索并执行 ESMM 精排，请稍候...
+                </div>
+            `;
+            statusBar.classList.add("hidden");
+
+            try {
+                const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+                const data = await response.json();
+                if (!response.ok || data.error) {
+                    throw new Error(data.error || `请求失败: ${response.status}`);
+                }
+
+                currentSearchResults = Array.isArray(data.results) ? data.results : [];
+                statusBar.classList.remove("hidden");
+                statusBar.innerHTML = `
+                    为您找到 ${Number(data.total_found || 0)} 条候选结果，耗时 ${Number(data.time_ms || 0)} ms。
+                    精排模型: <span class="font-semibold text-red-600">${escapeHtml(data.ranker_used || "ESMM")}</span>
+                `;
+
+                if (currentSearchResults.length === 0) {
+                    renderEmptyResults(query);
+                    return;
+                }
+
+                renderResults(currentSearchResults, query);
+            } catch (error) {
+                resultsContainer.className = "grid grid-cols-1 gap-4";
+                resultsContainer.innerHTML = `
+                    <div class="rounded-2xl border border-red-200 bg-red-50 px-8 py-16 text-center text-red-700">
+                        ${escapeHtml(error.message || "搜索失败")}
+                    </div>
+                `;
+            }
+        });
+
+        function openDetail(index) {
+            currentDetailItem = currentSearchResults[index];
+            if (!currentDetailItem) return;
+
+            const item = currentDetailItem;
+            const historyCtr = Number(item.views) > 0 ? ((Number(item.clicks || 0) / Number(item.views)) * 100).toFixed(2) : "0.00";
+            const historyCvr = Number(item.clicks) > 0 ? ((Number(item.sales || 0) / Number(item.clicks)) * 100).toFixed(2) : "0.00";
+
+            document.getElementById("detail-category").innerHTML = `
+                <span>${escapeHtml(item.category_lvl1 || "通用")}</span>
+                <span>/</span>
+                <span>${escapeHtml(item.category_lvl2 || "未分类")}</span>
+            `;
+            document.getElementById("detail-title").innerHTML = highlightText(item.title || "", currentQuery);
+            document.getElementById("detail-desc").innerHTML = highlightText(item.description || "", currentQuery);
+            document.getElementById("detail-price").innerText = formatPrice(item.price);
+            document.getElementById("detail-sales").innerText = `${formatSales(item.sales)} 件`;
+            document.getElementById("detail-hist-ctr").innerText = `${historyCtr}% (曝光 ${Number(item.views || 0)})`;
+            document.getElementById("detail-hist-cvr").innerText = `${historyCvr}% (点击 ${Number(item.clicks || 0)})`;
+            document.getElementById("detail-pctr").innerText = `${(Number(item.p_ctr || 0) * 100).toFixed(3)}%`;
+            document.getElementById("detail-pcvr").innerText = `${(Number(item.p_cvr || 0) * 100).toFixed(3)}%`;
+            document.getElementById("detail-score").innerText = Number(item.fine_score || 0).toFixed(5);
+
+            showView("detail-view");
+        }
+
+        function addToCart(button) {
+            if (!currentDetailItem) return;
+
+            const itemId = currentDetailItem._id ?? currentDetailItem.id ?? currentDetailItem.title;
+            const existingItem = cart.find((item) => item.id === itemId);
+            if (existingItem) {
+                existingItem.count += 1;
+            } else {
+                cart.push({
+                    id: itemId,
+                    title: currentDetailItem.title || "未命名商品",
+                    price: Number(currentDetailItem.price || 0),
+                    count: 1
+                });
+            }
+
+            updateCartBadge();
+            if (button) {
+                const originalText = button.innerText;
+                button.innerText = "已加入购物车";
+                button.classList.add("bg-red-50");
+                setTimeout(() => {
+                    button.innerText = originalText;
+                    button.classList.remove("bg-red-50");
+                }, 900);
+            }
+        }
+
+        function buyNow() {
+            addToCart(document.getElementById("add-to-cart-btn"));
+            showView("cart-view");
+        }
+
+        function updateCartBadge() {
+            const totalCount = cart.reduce((sum, item) => sum + item.count, 0);
+            if (totalCount > 0) {
+                cartBadge.innerText = String(totalCount);
+                cartBadge.classList.remove("hidden");
+            } else {
+                cartBadge.classList.add("hidden");
+            }
+        }
+
+        function renderCart() {
+            if (cart.length === 0) {
+                cartItemsContainer.innerHTML = "";
+                cartEmptyMsg.classList.remove("view-hidden");
+                cartFooter.classList.add("view-hidden");
+                updateCartBadge();
+                return;
+            }
+
+            cartEmptyMsg.classList.add("view-hidden");
+            cartFooter.classList.remove("view-hidden");
+            cartItemsContainer.innerHTML = "";
+
+            let totalPrice = 0;
+            let totalCount = 0;
+            cart.forEach((item, index) => {
+                totalCount += item.count;
+                totalPrice += item.price * item.count;
+
+                const row = document.createElement("div");
+                row.className = "flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center sm:justify-between";
+                row.innerHTML = `
+                    <div class="flex-1 pr-4">
+                        <div class="font-semibold text-gray-900">${escapeHtml(item.title)}</div>
+                        <div class="mt-1 text-sm text-red-600">¥${formatPrice(item.price)}</div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <div class="flex items-center overflow-hidden rounded-lg border border-gray-300">
+                            <button type="button" class="px-3 py-2 text-gray-600 hover:bg-gray-100" onclick="updateCartCount(${index}, -1)">-</button>
+                            <span class="w-12 border-x border-gray-300 py-2 text-center text-sm">${item.count}</span>
+                            <button type="button" class="px-3 py-2 text-gray-600 hover:bg-gray-100" onclick="updateCartCount(${index}, 1)">+</button>
+                        </div>
+                        <div class="w-24 text-right font-semibold text-gray-900">¥${formatPrice(item.price * item.count)}</div>
+                        <button type="button" class="text-sm text-gray-400 transition hover:text-red-600" onclick="removeCartItem(${index})">删除</button>
+                    </div>
+                `;
+                cartItemsContainer.appendChild(row);
+            });
+
+            document.getElementById("cart-total-count").innerText = String(totalCount);
+            document.getElementById("cart-total-price").innerText = formatPrice(totalPrice);
+            updateCartBadge();
+        }
+
+        function updateCartCount(index, delta) {
+            if (!cart[index]) return;
+            cart[index].count += delta;
+            if (cart[index].count <= 0) {
+                cart.splice(index, 1);
+            }
+            renderCart();
+        }
+
+        function removeCartItem(index) {
+            if (!cart[index]) return;
+            cart.splice(index, 1);
+            renderCart();
+        }
+
+        function checkout() {
+            if (cart.length === 0) return;
+            const total = document.getElementById("cart-total-price").innerText;
+            alert(`结算成功，总金额 ¥${total}`);
+            cart = [];
+            renderCart();
+        }
+
+        async function submitRagRequest() {
+            const query = ragInput.value.trim();
+            if (!query) {
+                ragStatus.classList.remove("hidden");
+                ragStatus.innerText = "请输入要生成推荐文案的需求文本。";
+                return;
+            }
+
+            ragStatus.classList.remove("hidden");
+            ragStatus.innerText = "正在检索相关商品并请求本地 LLM 生成推荐文案，请稍候...";
+
+            try {
+                const response = await fetch("/api/rag/recommend", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ query })
+                });
+                const data = await response.json();
+
+                if (!response.ok || data.error) {
+                    throw new Error(data.error || `请求失败: ${response.status}`);
+                }
+
+                ragPrompt.innerText = data.prompt || "";
+                ragOutput.innerText = data.llm_output || "";
+                ragResultsContainer.innerHTML = "";
+                (data.results || []).forEach((item) => {
+                    const card = document.createElement("div");
+                    card.className = "product-card rounded-[1.5rem] border border-gray-200 bg-white p-4";
+                    card.innerHTML = renderProductCard(item, "", false);
+                    ragResultsContainer.appendChild(card);
+                });
+
+                ragStatus.classList.add("hidden");
+                showView("rag-result-view");
+            } catch (error) {
+                ragStatus.classList.remove("hidden");
+                ragStatus.innerText = error.message || "RAG 推荐失败";
+            }
+        }
+    </script>
+</body>
+</html>
